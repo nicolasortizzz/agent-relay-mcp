@@ -6,21 +6,23 @@ export interface RelayClientOptions {
 
 export interface PublicThread {
   thread_id: string;
-  status: "pending" | "working" | "done" | "failed";
+  status: "pending" | "done" | "failed";
   title: string;
   cursor: number;
   last_error?: string;
   latest_reply?: string;
+  next_step?: string;
+  progress?: string[];
   messages: Array<{ role: string; kind: string; body: string; seq: number }>;
 }
 
 export class RelayClient {
   constructor(private readonly options: RelayClientOptions) {}
 
-  async create(message: string, threadId?: string): Promise<PublicThread> {
+  async create(message: string, threadId?: string, requestId?: string): Promise<PublicThread> {
     return this.request("/v1/threads", {
       method: "POST",
-      body: JSON.stringify({ message, thread_id: threadId }),
+      body: JSON.stringify({ message, thread_id: threadId, request_id: requestId }),
     });
   }
 
@@ -37,6 +39,12 @@ export class RelayClient {
       timeout_ms: String(timeoutMs),
     });
     return this.request(`/v1/threads/${encodeURIComponent(threadId)}/wait?${params}`);
+  }
+
+  async health(): Promise<{ ok: boolean; service: string }> {
+    const fetchImpl = this.options.fetchImpl ?? fetch;
+    const response = await fetchImpl(`${this.options.relayUrl}/health`);
+    return (await response.json()) as { ok: boolean; service: string };
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {

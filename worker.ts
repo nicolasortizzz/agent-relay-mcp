@@ -9,6 +9,7 @@ interface WorkerEnv {
   GROK_BOT_WEBHOOK_URL?: string;
   GROK_BOT_WEBHOOK_SECRET?: string;
   MCP_HTTP_TOKEN?: string;
+  MCP_PATH_SECRET?: string;
   UPSTASH_REDIS_REST_URL?: string;
   UPSTASH_REDIS_REST_TOKEN?: string;
 }
@@ -26,6 +27,7 @@ export default {
       grokBotWebhookUrl: env.GROK_BOT_WEBHOOK_URL || "",
       grokBotWebhookSecret: env.GROK_BOT_WEBHOOK_SECRET || "",
       mcpHttpToken: env.MCP_HTTP_TOKEN || "",
+      mcpPathSecret: env.MCP_PATH_SECRET || "",
       upstashUrl: (env.UPSTASH_REDIS_REST_URL || "").replace(/\/$/, ""),
       upstashToken: env.UPSTASH_REDIS_REST_TOKEN || "",
     });

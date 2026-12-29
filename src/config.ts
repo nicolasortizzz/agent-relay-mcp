@@ -17,10 +17,15 @@ export interface RelayConfig {
   grokBotWebhookSecret: string;
   relayUrl: string;
   mcpHttpToken: string;
+  mcpPathSecret: string;
   allowedHosts: string[];
   upstashUrl: string;
   upstashToken: string;
   maxWaitMs: number;
+  defaultWaitSeconds: number;
+  threadTtlSeconds: number;
+  idempotencyTtlSeconds: number;
+  rateLimitPerMinute: number;
   requestMaxBytes: number;
   callbackMaxBytes: number;
 }
@@ -51,9 +56,11 @@ function loadOrCreateDevSecrets(): { clientToken: string; signingSecret: string 
 export function loadConfig(overrides: Partial<RelayConfig> = {}): RelayConfig {
   const port = overrides.port ?? Number(env("PORT") || "8787");
   const host = overrides.host ?? (env("HOST") || "127.0.0.1");
+  const vercelHost = env("VERCEL_URL");
   const publicUrl = (
     overrides.publicUrl ||
     env("PUBLIC_URL") ||
+    (vercelHost ? `https://${vercelHost}` : "") ||
     `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`
   ).replace(/\/$/, "");
   const store = overrides.store ?? ((env("STORE") || "sqlite") as StoreKind);
@@ -88,10 +95,15 @@ export function loadConfig(overrides: Partial<RelayConfig> = {}): RelayConfig {
     grokBotWebhookSecret: env("GROK_BOT_WEBHOOK_SECRET"),
     relayUrl: (env("RELAY_URL") || publicUrl).replace(/\/$/, ""),
     mcpHttpToken: env("MCP_HTTP_TOKEN"),
+    mcpPathSecret: env("MCP_PATH_SECRET"),
     allowedHosts,
     upstashUrl: env("UPSTASH_REDIS_REST_URL").replace(/\/$/, ""),
     upstashToken: env("UPSTASH_REDIS_REST_TOKEN"),
-    maxWaitMs: 50_000,
+    maxWaitMs: Number(env("MAX_WAIT_SECONDS") || "45") * 1000,
+    defaultWaitSeconds: Number(env("DEFAULT_WAIT_SECONDS") || "45"),
+    threadTtlSeconds: Number(env("THREAD_TTL_SECONDS") || "604800"),
+    idempotencyTtlSeconds: Number(env("IDEMPOTENCY_TTL_SECONDS") || "900"),
+    rateLimitPerMinute: Number(env("RATE_LIMIT_PER_MINUTE") || "60"),
     requestMaxBytes: 32_768,
     callbackMaxBytes: 65_536,
     ...overrides,

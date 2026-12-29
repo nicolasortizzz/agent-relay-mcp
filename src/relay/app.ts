@@ -1,11 +1,7 @@
 import type { RelayConfig } from "../config.js";
 import { bearerToken, safeEqual, signBody } from "../crypto.js";
-import { RateLimiter } from "../rate-limit.js";
 import type { CallbackPayload } from "../types.js";
 import { publicThread, RelayError, type RelayService } from "./service.js";
-
-const clientLimiter = new RateLimiter(60, 60_000);
-const callbackLimiter = new RateLimiter(30, 60_000);
 
 export function createRelayApp(service: RelayService, config: RelayConfig) {
   return {
@@ -44,7 +40,7 @@ async function route(request: Request, service: RelayService, config: RelayConfi
   if (url.pathname.startsWith("/v1/")) {
     requireClient(request, config);
     const clientKey = bearerToken(request.headers.get("authorization")) ?? "anonymous";
-    if (!clientLimiter.allow(`client:${clientKey}`)) {
+    if (!(await service.allowClient(clientKey))) {
       return json({ error: "Rate limit exceeded" }, 429);
     }
   }
@@ -53,7 +49,8 @@ async function route(request: Request, service: RelayService, config: RelayConfi
     const body = await readJson(request, config.requestMaxBytes);
     const message = typeof body.message === "string" ? body.message : "";
     const threadId = typeof body.thread_id === "string" ? body.thread_id : undefined;
-    const thread = await service.createRequest(message, threadId);
+    const requestId = typeof body.request_id === "string" ? body.request_id : undefined;
+    const thread = await service.createRequest({ message, threadId, requestId });
     return json(publicThread(thread), 201);
   }
 
@@ -94,7 +91,7 @@ async function handleCallback(
   config: RelayConfig,
   threadId: string,
 ): Promise<Response> {
-  if (!callbackLimiter.allow(`callback:${threadId}`)) {
+  if (!(await service.allowCallback(threadId))) {
     return json({ error: "Rate limit exceeded" }, 429);
   }
 
@@ -129,7 +126,13 @@ async function handleCallback(
   }
   const payload = parseCallback(parsed);
   const thread = await service.receiveCallback(threadId, payload);
-  return json({ ok: true, thread_id: thread.id, status: thread.status, cursor: thread.cursor });
+  const publicView = publicThread(thread);
+  return json({
+    ok: true,
+    thread_id: thread.id,
+    status: publicView.status,
+    cursor: thread.cursor,
+  });
 }
 
 function parseCallback(value: unknown): CallbackPayload {

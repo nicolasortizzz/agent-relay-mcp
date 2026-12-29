@@ -41,7 +41,7 @@ describe("relay", () => {
     });
     expect(created.status).toBe(201);
     const thread = (await created.json()) as { thread_id: string; status: string };
-    expect(thread.status).toBe("working");
+    expect(thread.status).toBe("pending");
     expect(grok.calls).toHaveLength(1);
     expect(grok.calls[0]?.authorization).toBe("Bearer test-webhook-secret");
 

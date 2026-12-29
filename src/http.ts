@@ -5,7 +5,7 @@ import { GrokBotAdapter } from "./adapters/grok-bot.js";
 import { UnconfiguredAdapter } from "./adapters/unconfigured.js";
 import type { AgentAdapter } from "./adapters/types.js";
 import { loadConfig, type RelayConfig } from "./config.js";
-import { bearerToken, safeEqual } from "./crypto.js";
+import { authorizeMcp, matchMcpPath } from "./mcp-path.js";
 import { createRelayApp } from "./relay/app.js";
 import { RelayService } from "./relay/service.js";
 import { createStore } from "./store/index.js";
@@ -31,12 +31,17 @@ export async function startRelayServer(overrides: Partial<RelayConfig> = {}, ada
   const service = new RelayService(store, resolvedAdapter, config);
   const relay = createRelayApp(service, config);
 
-  const mcp = createMcpHandler(() =>
-    createRelayMcpServer({
-      relayUrl: "http://relay.internal",
-      clientToken: config.clientToken,
-      fetchImpl: (input, init) => relay.fetch(new Request(input, init)),
-    }),
+  const maxWaitSeconds = Math.max(1, Math.floor(config.maxWaitMs / 1000));
+  const mcp = createMcpHandler(
+    () =>
+      createRelayMcpServer({
+        relayUrl: "http://relay.internal",
+        clientToken: config.clientToken,
+        defaultWaitSeconds: config.defaultWaitSeconds,
+        maxWaitSeconds,
+        fetchImpl: (input, init) => relay.fetch(new Request(input, init)),
+      }),
+    { responseMode: "json" },
   );
   const nodeMcp = toNodeHandler(mcp);
 
@@ -49,15 +54,20 @@ export async function startRelayServer(overrides: Partial<RelayConfig> = {}, ada
     }
 
     const url = new URL(req.url ?? "/", `http://${host || "127.0.0.1"}`);
-    if (url.pathname === "/mcp") {
-      if (config.mcpHttpToken) {
-        const token = bearerToken(headerValue(req.headers.authorization));
-        if (!token || !safeEqual(token, config.mcpHttpToken)) {
-          res.writeHead(401, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: "Invalid MCP token" }));
-          return;
-        }
+    const mcpPath = matchMcpPath(url.pathname);
+    if (mcpPath.matched) {
+      const headers = new Headers();
+      const authorization = headerValue(req.headers.authorization);
+      if (authorization) headers.set("authorization", authorization);
+      const denied = authorizeMcp(new Request(url, { headers }), config, mcpPath.pathSecret);
+      if (denied) {
+        void denied.text().then((body) => {
+          res.writeHead(denied.status, { "content-type": "application/json" });
+          res.end(body);
+        });
+        return;
       }
+      req.url = "/mcp";
       void nodeMcp(req, res);
       return;
     }

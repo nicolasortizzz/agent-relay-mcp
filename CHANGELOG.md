@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 - 2026-12-29
+
+- Stateless Streamable HTTP on Vercel through `api/[[...path]].ts`, with `maxDuration` 60.
+- Upstash store covers threads, idempotency, rate limits, and TTL cleanup.
+- `ask_grokbot` and `get_reply` default to a 45 second wait and return `pending` plus `thread_id`.
+- Request idempotency, webhook retries, safe duplicate callbacks, and `/mcp/<secret>`.
+- Bilingual tool descriptions and a `relay_health` tool.
+
 ## 0.1.0 - 2026-12-29
 
 - Relay HTTP API for threads, follow-ups, long-poll, and Grok Bot callbacks.

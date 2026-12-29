@@ -52,6 +52,15 @@ export class SqliteStore implements RelayStore {
         seq INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS messages_thread_seq ON messages(thread_id, seq);
+      CREATE TABLE IF NOT EXISTS idempotency (
+        key TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key TEXT NOT NULL,
+        stamp INTEGER NOT NULL
+      );
     `);
   }
 
@@ -133,6 +142,43 @@ export class SqliteStore implements RelayStore {
     const updated = await this.getThread(threadId);
     if (!updated) throw new Error(`Unknown thread ${threadId}`);
     return updated;
+  }
+
+  async deleteThread(id: string): Promise<void> {
+    this.db.prepare(`DELETE FROM messages WHERE thread_id = ?`).run(id);
+    this.db.prepare(`DELETE FROM threads WHERE id = ?`).run(id);
+  }
+
+  async getIdempotency(key: string): Promise<string | undefined> {
+    const row = this.db.prepare(`SELECT thread_id, expires_at FROM idempotency WHERE key = ?`).get(key) as unknown as
+      | { thread_id: string; expires_at: number }
+      | undefined;
+    if (!row) return undefined;
+    if (row.expires_at <= Date.now()) {
+      this.db.prepare(`DELETE FROM idempotency WHERE key = ?`).run(key);
+      return undefined;
+    }
+    return row.thread_id;
+  }
+
+  async setIdempotency(key: string, threadId: string, ttlSeconds: number): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO idempotency (key, thread_id, expires_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET thread_id = excluded.thread_id, expires_at = excluded.expires_at`,
+      )
+      .run(key, threadId, Date.now() + ttlSeconds * 1000);
+  }
+
+  async hitRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+    const cutoff = Date.now() - windowSeconds * 1000;
+    this.db.prepare(`DELETE FROM rate_limits WHERE stamp < ?`).run(cutoff);
+    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM rate_limits WHERE key = ?`).get(key) as unknown as
+      | { count: number }
+      | undefined;
+    if ((row?.count ?? 0) >= limit) return false;
+    this.db.prepare(`INSERT INTO rate_limits (key, stamp) VALUES (?, ?)`).run(key, Date.now());
+    return true;
   }
 
   async close(): Promise<void> {

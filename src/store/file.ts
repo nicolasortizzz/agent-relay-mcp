@@ -64,4 +64,25 @@ export class FileStore implements RelayStore {
     await this.persist();
     return thread;
   }
+
+  async deleteThread(id: string): Promise<void> {
+    await this.load();
+    await this.memory.deleteThread(id);
+    await this.persist();
+  }
+
+  async getIdempotency(key: string): Promise<string | undefined> {
+    await this.load();
+    return this.memory.getIdempotency(key);
+  }
+
+  async setIdempotency(key: string, threadId: string, ttlSeconds: number): Promise<void> {
+    await this.load();
+    await this.memory.setIdempotency(key, threadId, ttlSeconds);
+  }
+
+  async hitRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+    await this.load();
+    return this.memory.hitRateLimit(key, limit, windowSeconds);
+  }
 }

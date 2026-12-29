@@ -1,6 +1,6 @@
 {
   "name": "agent-relay-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP relay so Codex, ChatGPT, and other MCP clients can hand work to Grok Bot and read the reply.",
   "license": "MIT",
   "type": "module",

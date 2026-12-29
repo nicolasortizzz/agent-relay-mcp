@@ -48,7 +48,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The first start writes a local client token to `.data/dev-secrets.json`. The relay listens on `http://127.0.0.1:8787`. Streamable HTTP MCP is at `http://127.0.0.1:8787/mcp`.
+The first start writes a local client token to `.data/dev-secrets.json`. The relay listens on `http://127.0.0.1:8787`. Streamable HTTP MCP is at `http://127.0.0.1:8787/mcp`. If `MCP_PATH_SECRET` is set, use `http://127.0.0.1:8787/mcp/<secret>` instead.
 
 Without `GROK_BOT_WEBHOOK_URL` and `GROK_BOT_WEBHOOK_SECRET`, requests are stored and then marked failed. That is expected until the routine is wired up.
 
@@ -101,12 +101,24 @@ RELAY_URL = "http://127.0.0.1:8787"
 
 Export `RELAY_CLIENT_TOKEN` in the environment Codex inherits, using the value from `.data/dev-secrets.json` or your production secret.
 
-You can also point Codex at Streamable HTTP:
+Codex can also call a remote Streamable HTTP server directly:
 
 ```toml
 [mcp_servers.agent_relay_http]
-url = "http://127.0.0.1:8787/mcp"
+url = "https://YOUR_PROJECT.vercel.app/mcp/YOUR_MCP_PATH_SECRET"
+tool_timeout_sec = 60
 ```
+
+If the remote server uses `MCP_HTTP_TOKEN` instead of a path secret:
+
+```toml
+[mcp_servers.agent_relay_http]
+url = "https://YOUR_PROJECT.vercel.app/mcp"
+bearer_token_env_var = "AGENT_RELAY_MCP_TOKEN"
+tool_timeout_sec = 60
+```
+
+Stdio can also talk to the deployed relay. Keep the stdio command and set `RELAY_URL` to the Vercel origin plus `RELAY_CLIENT_TOKEN`.
 
 ## Connect ChatGPT
 
@@ -115,9 +127,11 @@ ChatGPT reaches a remote MCP server over HTTPS. It cannot call `127.0.0.1`.
 1. Deploy the relay, or tunnel it, so both `/mcp` and `/v1/callbacks/:threadId` are public HTTPS.
 2. Set `PUBLIC_URL` to that origin.
 3. In ChatGPT, open Plugins, choose the plus button, then **Add custom MCP server**.
-4. Enter the server URL, including `/mcp`.
-5. Choose **No authentication** unless you have put the MCP endpoint behind a token that your ChatGPT plan can send. Keep that URL private.
+4. Enter the server URL. Use `https://YOUR_PROJECT.vercel.app/mcp/<MCP_PATH_SECRET>` when the path secret is set.
+5. Choose **No authentication**. ChatGPT custom connectors offer OAuth or no authentication. The path secret is the practical lock for the no-auth case. Keep the full URL private.
 6. Create the plugin, start a new chat, type `@`, and select it.
+
+If `ask_grokbot` returns `pending`, ask ChatGPT to call `get_reply` with the same `thread_id`. A free tunnel can return intermittent 408s and a rotating hostname. Prefer the Vercel URL for connector setup.
 
 Current ChatGPT docs say custom MCP servers are added from Plugins. A separate Developer Mode toggle is no longer required. Plan access still depends on the account: check that **Add custom MCP server** is available before relying on it.
 
@@ -150,12 +164,13 @@ For a remote relay, set `RELAY_URL` to the deployed origin.
 
 | Tool | What it does |
 | --- | --- |
-| `ask_grokbot` | Start a thread, or continue one, and optionally wait for the reply |
-| `get_reply` | Read a thread and wait briefly if Grok Bot is still working |
+| `ask_grokbot` | Start a thread, or continue one, and wait up to `wait_seconds` |
+| `get_reply` | Read a thread. `wait_seconds` long-polls for the reply |
 | `list_threads` | List recent threads |
 | `send_followup` | Send another message on an existing thread |
+| `relay_health` | Check that the relay is reachable |
 
-`wait_seconds` is capped at 50 so a tool call stays inside common MCP client timeouts. If the status is still `working`, call `get_reply` again.
+Tool descriptions are in English and Spanish. The default wait is 45 seconds, set by `DEFAULT_WAIT_SECONDS`, and is capped by `MAX_WAIT_SECONDS`. If the reply is not ready, the tool returns `thread_id`, status `pending`, progress messages, and an instruction to call `get_reply`.
 
 ## HTTP API
 
@@ -201,7 +216,29 @@ docker run --rm -p 8787:8787 \
 
 ### Vercel
 
-Set `STORE=upstash`, the Upstash REST URL and token, the relay secrets, the Grok Bot webhook values, and `PUBLIC_URL`. `vercel.json` sends every path to `api/index.ts`.
+The deploy entry point is `api/[[...path]].ts`. `vercel.json` rewrites `/mcp`, `/mcp/:secret`, `/health`, `/v1/*`, and `/` to that function. The function `maxDuration` is 60 seconds. Raise it in `vercel.json` and in `export const config` only if the plan allows a longer wait, and keep `MAX_WAIT_SECONDS` a few seconds below that limit.
+
+Set these environment variables on the Vercel project:
+
+| Variable | Value |
+| --- | --- |
+| `STORE` | `upstash` |
+| `UPSTASH_REDIS_REST_URL` | Upstash REST URL |
+| `UPSTASH_REDIS_REST_TOKEN` | Upstash REST token |
+| `RELAY_CLIENT_TOKEN` | Random secret for `/v1` and stdio clients |
+| `RELAY_SIGNING_SECRET` | Random secret used to derive callback tokens |
+| `GROK_BOT_WEBHOOK_URL` | Routine **POST to** URL |
+| `GROK_BOT_WEBHOOK_SECRET` | Routine webhook key |
+| `PUBLIC_URL` | `https://YOUR_PROJECT.vercel.app` |
+| `MCP_PATH_SECRET` | Long random path segment for ChatGPT |
+| `DEFAULT_WAIT_SECONDS` | `45` |
+| `MAX_WAIT_SECONDS` | `45` |
+| `THREAD_TTL_SECONDS` | `604800` |
+| `RATE_LIMIT_PER_MINUTE` | `60` |
+
+`MCP_HTTP_TOKEN` is optional. Leave it empty for ChatGPT. `PUBLIC_URL` must be the public origin Grok Bot will call for callbacks. If it is unset, the function falls back to `https://$VERCEL_URL`.
+
+The MCP handler is stateless: each request builds a fresh server, and thread state lives in Upstash. Do not use `STORE=memory` on Vercel.
 
 ### Cloudflare Workers
 
@@ -213,10 +250,11 @@ Set `STORE=upstash`, the Upstash REST URL and token, the relay secrets, the Grok
 - Client routes and callback routes use different tokens.
 - Callback tokens are scoped to one thread and derived with `RELAY_SIGNING_SECRET`.
 - Optional callback signing uses `X-Relay-Timestamp` and `X-Relay-Signature`.
-- Client and callback routes are rate limited in memory.
-- Message bodies are size limited.
-- `.env` and `.data/` are gitignored. Never commit webhook keys, client tokens, or signing secrets.
-- A public `/mcp` URL with no authentication can be called by anyone who has the URL. Prefer a private deployment, or set `MCP_HTTP_TOKEN` for clients that can send a bearer token.
+- Client and callback routes are rate limited per client token, including in Upstash.
+- Duplicate tool calls reuse `request_id`, or a hash of the thread and message, so a retry does not fire the webhook twice.
+- Message bodies are size limited. Threads expire after `THREAD_TTL_SECONDS`.
+- `.env` and `.data/` are gitignored. Never commit webhook keys, client tokens, path secrets, or signing secrets.
+- ChatGPT can call `/mcp/<MCP_PATH_SECRET>` with no authentication. Anyone who has that full URL can use the relay.
 - Treat webhook bodies and callback text as untrusted input.
 
 ## Add another agent
@@ -238,7 +276,7 @@ npm run dev
 
 Para crear la routine, pide a Grok Bot un trigger webhook, abre la routine en el escritorio y copia **POST to** y **key**. Pega la instrucción de [`prompts/grok-bot-routine.es.md`](prompts/grok-bot-routine.es.md). `PUBLIC_URL` tiene que ser una URL HTTPS que Grok Bot pueda alcanzar.
 
-En Codex, añade el servidor stdio en `~/.codex/config.toml` como muestra la sección en inglés. En ChatGPT, abre Plugins, pulsa el botón +, elige **Add custom MCP server** y usa la URL HTTPS terminada en `/mcp`.
+En Codex, añade el servidor stdio en `~/.codex/config.toml`, o apunta `url` al endpoint remoto `/mcp/<MCP_PATH_SECRET>`. En ChatGPT, abre Plugins, pulsa el botón +, elige **Add custom MCP server**, usa esa misma URL HTTPS y **No authentication**. Si la herramienta devuelve `pending`, llama a `get_reply` con el `thread_id`.
 
 No subas secretos al repositorio.
 

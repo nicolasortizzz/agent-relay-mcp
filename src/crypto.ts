@@ -25,6 +25,10 @@ export function signBody(token: string, timestamp: string, body: string): string
   return createHmac("sha256", token).update(`${timestamp}.${body}`).digest("hex");
 }
 
+export function hashRequestId(value: string): string {
+  return createHmac("sha256", "agent-relay-idempotency").update(value).digest("hex");
+}
+
 export function bearerToken(header: string | null): string | undefined {
   if (!header) return undefined;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());

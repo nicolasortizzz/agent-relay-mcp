@@ -12,7 +12,7 @@ export async function createStore(config: RelayConfig): Promise<RelayStore> {
     case "file":
       return new FileStore(config.filePath);
     case "upstash":
-      return new UpstashStore(config.upstashUrl, config.upstashToken);
+      return new UpstashStore(config.upstashUrl, config.upstashToken, config.threadTtlSeconds);
     case "sqlite":
       return new SqliteStore(config.sqlitePath);
     default:
