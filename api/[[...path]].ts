@@ -1,4 +1,4 @@
-import { loadConfig } from "../src/config.js";
+import { loadConfig, type StoreKind } from "../src/config.js";
 import { createFetchApp } from "../src/fetch-app.js";
 import { createStore } from "../src/store/index.js";
 
@@ -9,14 +9,23 @@ export const config = {
 
 let appPromise: Promise<ReturnType<typeof createFetchApp>> | undefined;
 
+function vercelStoreKind(): StoreKind {
+  const explicit = process.env.STORE?.trim();
+  if (explicit === "memory" && process.env.ALLOW_MEMORY_STORE === "1") return "memory";
+  if (explicit === "upstash" || explicit === "blob" || explicit === "memory") return explicit;
+  if (process.env.BLOB_READ_WRITE_TOKEN?.trim()) return "blob";
+  if (process.env.UPSTASH_REDIS_REST_URL?.trim() && process.env.UPSTASH_REDIS_REST_TOKEN?.trim()) {
+    return "upstash";
+  }
+  throw new Error(
+    "Vercel needs a durable store. Connect a private Blob store so BLOB_READ_WRITE_TOKEN is set, or set STORE=upstash with Upstash credentials.",
+  );
+}
+
 async function getApp() {
   if (!appPromise) {
     appPromise = (async () => {
-      const storeKind = process.env.STORE === "memory" && process.env.ALLOW_MEMORY_STORE === "1" ? "memory" : "upstash";
-      const relayConfig = loadConfig({ store: storeKind });
-      if (relayConfig.store !== "upstash" && process.env.ALLOW_MEMORY_STORE !== "1") {
-        throw new Error("Vercel needs STORE=upstash. Memory does not survive across invocations.");
-      }
+      const relayConfig = loadConfig({ store: vercelStoreKind() });
       const store = await createStore(relayConfig);
       return createFetchApp(relayConfig, store);
     })();

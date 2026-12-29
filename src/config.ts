@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { randomToken } from "./crypto.js";
 
-export type StoreKind = "memory" | "sqlite" | "file" | "upstash";
+export type StoreKind = "memory" | "sqlite" | "file" | "upstash" | "blob";
 
 export interface RelayConfig {
   port: number;
@@ -34,6 +34,14 @@ function env(name: string): string {
   return process.env[name]?.trim() ?? "";
 }
 
+function resolveStoreKind(): StoreKind {
+  const explicit = env("STORE");
+  if (explicit) return explicit as StoreKind;
+  const onVercel = Boolean(env("VERCEL") || env("VERCEL_URL"));
+  if (onVercel && env("BLOB_READ_WRITE_TOKEN")) return "blob";
+  return "sqlite";
+}
+
 function loadOrCreateDevSecrets(): { clientToken: string; signingSecret: string } {
   const path = resolve(".data/dev-secrets.json");
   try {
@@ -63,7 +71,7 @@ export function loadConfig(overrides: Partial<RelayConfig> = {}): RelayConfig {
     (vercelHost ? `https://${vercelHost}` : "") ||
     `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`
   ).replace(/\/$/, "");
-  const store = overrides.store ?? ((env("STORE") || "sqlite") as StoreKind);
+  const store = overrides.store ?? resolveStoreKind();
   const production = env("NODE_ENV") === "production";
   let clientToken = overrides.clientToken || env("RELAY_CLIENT_TOKEN");
   let signingSecret = overrides.signingSecret || env("RELAY_SIGNING_SECRET");

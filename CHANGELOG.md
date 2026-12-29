@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2 - 2026-12-29
+
+- Added `STORE=blob` using a private Vercel Blob store.
+- On Vercel, Blob is selected automatically when `STORE` is unset and `BLOB_READ_WRITE_TOKEN` is present.
+- Upstash remains available as an optional store.
+
 ## 0.1.1 - 2026-12-29
 
 - Stateless Streamable HTTP on Vercel through `api/[[...path]].ts`, with `maxDuration` 60.

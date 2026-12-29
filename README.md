@@ -193,7 +193,8 @@ Callback routes require `Authorization: Bearer <thread token>`. The token is der
 | `sqlite` | Default local durable store |
 | `memory` | Tests |
 | `file` | Durable JSON fallback |
-| `upstash` | Vercel and Cloudflare Workers, via Upstash Redis REST |
+| `blob` | Private Vercel Blob. On Vercel this is the default when `STORE` is unset and `BLOB_READ_WRITE_TOKEN` exists |
+| `upstash` | Optional Redis store for Vercel or Cloudflare Workers |
 
 ## Deploy
 
@@ -222,9 +223,8 @@ Set these environment variables on the Vercel project:
 
 | Variable | Value |
 | --- | --- |
-| `STORE` | `upstash` |
-| `UPSTASH_REDIS_REST_URL` | Upstash REST URL |
-| `UPSTASH_REDIS_REST_TOKEN` | Upstash REST token |
+| `STORE` | Leave unset to use Blob, or set `blob`. Use `upstash` only if Upstash is configured |
+| `BLOB_READ_WRITE_TOKEN` | Set automatically when the private Blob store is connected |
 | `RELAY_CLIENT_TOKEN` | Random secret for `/v1` and stdio clients |
 | `RELAY_SIGNING_SECRET` | Random secret used to derive callback tokens |
 | `GROK_BOT_WEBHOOK_URL` | Routine **POST to** URL |
@@ -238,7 +238,9 @@ Set these environment variables on the Vercel project:
 
 `MCP_HTTP_TOKEN` is optional. Leave it empty for ChatGPT. `PUBLIC_URL` must be the public origin Grok Bot will call for callbacks. If it is unset, the function falls back to `https://$VERCEL_URL`.
 
-The MCP handler is stateless: each request builds a fresh server, and thread state lives in Upstash. Do not use `STORE=memory` on Vercel.
+The MCP handler is stateless: each request builds a fresh server. Thread JSON lives in the private Blob store under `relay/threads/<id>.json`, and idempotency keys live under `relay/idem/`. Blob reads use the SDK with the read-write token and `useCache: false`. Callbacks use read-modify-write with a short retry. Blob rate limits are best-effort and local to one function instance. Do not use `STORE=memory` on Vercel.
+
+Upstash remains available. Set `STORE=upstash`, `UPSTASH_REDIS_REST_URL`, and `UPSTASH_REDIS_REST_TOKEN` if you prefer Redis.
 
 ### Cloudflare Workers
 
@@ -250,7 +252,7 @@ The MCP handler is stateless: each request builds a fresh server, and thread sta
 - Client routes and callback routes use different tokens.
 - Callback tokens are scoped to one thread and derived with `RELAY_SIGNING_SECRET`.
 - Optional callback signing uses `X-Relay-Timestamp` and `X-Relay-Signature`.
-- Client and callback routes are rate limited per client token, including in Upstash.
+- Client and callback routes are rate limited per client token. Upstash shares the counter. Blob rate limits are per function instance.
 - Duplicate tool calls reuse `request_id`, or a hash of the thread and message, so a retry does not fire the webhook twice.
 - Message bodies are size limited. Threads expire after `THREAD_TTL_SECONDS`.
 - `.env` and `.data/` are gitignored. Never commit webhook keys, client tokens, path secrets, or signing secrets.
