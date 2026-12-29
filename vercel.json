@@ -4,11 +4,17 @@
     { "source": "/mcp", "destination": "/api/mcp" },
     { "source": "/mcp/:secret", "destination": "/api/mcp/:secret" },
     { "source": "/health", "destination": "/api/health" },
-    { "source": "/v1/:path*", "destination": "/api/v1/:path*" },
+    { "source": "/v1/threads", "destination": "/api/v1/threads" },
+    { "source": "/v1/threads/:threadId", "destination": "/api/v1/threads/:threadId" },
+    { "source": "/v1/threads/:threadId/wait", "destination": "/api/v1/threads/:threadId/wait" },
+    { "source": "/v1/callbacks/:threadId", "destination": "/api/v1/callbacks/:threadId" },
     { "source": "/", "destination": "/api" }
   ],
   "functions": {
-    "api/[[...path]].ts": {
+    "api/**/*.ts": {
+      "maxDuration": 60
+    },
+    "api/*.ts": {
       "maxDuration": 60
     }
   }

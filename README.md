@@ -217,13 +217,31 @@ docker run --rm -p 8787:8787 \
 
 ### Vercel
 
-The deploy entry point is `api/[[...path]].ts`. `vercel.json` rewrites `/mcp`, `/mcp/:secret`, `/health`, `/v1/*`, and `/` to that function. The function `maxDuration` is 60 seconds. Raise it in `vercel.json` and in `export const config` only if the plan allows a longer wait, and keep `MAX_WAIT_SECONDS` a few seconds below that limit.
+This project deploys as plain Vercel Node functions, with no framework. A catch-all file such as `api/[[...path]].ts` only matches one path segment on Vercel, so nested URLs return the platform `404` with `x-vercel-error: NOT_FOUND`. The repo therefore ships one function file per public route. Each file re-exports the shared handler in `src/vercel-handler.ts`:
+
+| Public URL | Function file |
+| --- | --- |
+| `/` | `api/index.ts` |
+| `/health` | `api/health.ts` |
+| `/mcp` | `api/mcp.ts` |
+| `/mcp/<secret>` | `api/mcp/[secret].ts` |
+| `/v1/threads` | `api/v1/threads.ts` |
+| `/v1/threads/<threadId>` | `api/v1/threads/[threadId].ts` |
+| `/v1/threads/<threadId>/wait` | `api/v1/threads/[threadId]/wait.ts` |
+| `/v1/callbacks/<threadId>` | `api/v1/callbacks/[threadId].ts` |
+
+`vercel.json` rewrites those public URLs onto the matching function files. Each function `maxDuration` is 60 seconds. Raise it only if the plan allows a longer wait, and keep `MAX_WAIT_SECONDS` a few seconds below that limit.
+
+1. Connect the existing private Blob store to the Vercel project so the function receives `BLOB_READ_WRITE_TOKEN`.
+2. Leave `STORE` unset, or set `STORE=blob`. An explicit `STORE=upstash` wins even when a Blob token is present, and then Upstash credentials are required.
+3. Set the remaining variables below.
+4. Deploy the project. ChatGPT should call `https://YOUR_PROJECT.vercel.app/mcp/<MCP_PATH_SECRET>`.
 
 Set these environment variables on the Vercel project:
 
 | Variable | Value |
 | --- | --- |
-| `STORE` | Leave unset to use Blob, or set `blob`. Use `upstash` only if Upstash is configured |
+| `STORE` | Leave unset, or set `blob`. `STORE=upstash` selects Upstash instead |
 | `BLOB_READ_WRITE_TOKEN` | Set automatically when the private Blob store is connected |
 | `RELAY_CLIENT_TOKEN` | Random secret for `/v1` and stdio clients |
 | `RELAY_SIGNING_SECRET` | Random secret used to derive callback tokens |

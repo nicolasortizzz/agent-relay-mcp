@@ -31,7 +31,7 @@ export function authorizeMcp(request: Request, config: RelayConfig, pathSecret?:
   return undefined;
 }
 
-/** Vercel catch-all functions receive `/api/...`; local and rewritten requests keep the public path. */
+/** Vercel function files receive `/api/...`; local requests keep the public path. */
 export function publicPathname(url: URL): string {
   if (url.pathname === "/api") return "/";
   if (url.pathname.startsWith("/api/")) return url.pathname.slice(4);
